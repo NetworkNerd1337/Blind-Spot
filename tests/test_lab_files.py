@@ -316,6 +316,22 @@ def test_lab05_drill_hunts_for_a_creation_trace():
     assert "limit=20" in lab05
 
 
+def test_capstone_drill_waits_for_the_baseline_to_settle():
+    # Regression test for the capstone CI failure: the
+    # drill ran verify.sh on the healthy stack half a
+    # second after Lab 04 cleared its fault, while the
+    # 1-minute rate window and the firing alert still
+    # held the broken period — so the baseline check
+    # failed on a stack that was already fixed. The
+    # drill must poll verify.sh until it passes before
+    # breaking anything.
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    capstone = text.split("Capstone drill")[1].split("break-it.sh")[0]
+    assert "if bash labs/capstone/verify.sh; then" in capstone
+    assert "seq 1 120" in capstone
+    assert 'test "$SETTLED" = "1"' in capstone
+
+
 def test_lab_docs_reference_only_published_ports():
     # Every 127.0.0.1:PORT in a lab README or wiki page
     # must be a port the compose file actually

@@ -17,6 +17,13 @@ better now".
 Start the load generator first, and leave it running:
 `bash tools/load-gen.sh 600 2 &`
 
+Take a baseline first: `bash labs/capstone/verify.sh`
+should pass all four checks. If you just came from
+Lab 04, give it a minute — the 1-minute rate window
+still holds the broken period for a little while
+after the fault clears, and the alert takes a moment
+to go quiet.
+
 ## 1. Break it
 
 ```bash

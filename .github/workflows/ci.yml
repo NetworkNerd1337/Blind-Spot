@@ -259,7 +259,19 @@ jobs:
 
       - name: Capstone drill — verify fails on broken, passes on fixed
         run: |
-          bash labs/capstone/verify.sh
+          # Lab 04 cleared its fault seconds ago, but the
+          # 1-minute rate window and the firing alert still
+          # hold the broken period. Poll the healthy
+          # baseline instead of asserting it instantly.
+          SETTLED=0
+          for _ in $(seq 1 120); do
+            if bash labs/capstone/verify.sh; then
+              SETTLED=1
+              break
+            fi
+            sleep 2
+          done
+          test "$SETTLED" = "1"
           echo "verify.sh passed on the healthy stack."
           bash labs/capstone/break-it.sh
           if bash labs/capstone/verify.sh; then

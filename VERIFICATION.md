@@ -182,6 +182,19 @@ claimed that was not actually run.
    against sample JSON before pushing. A repo test now
    fails the build if any `python3 -c` program in
    ci.yml contains a newline.
+11. **Capstone drill asserted the healthy baseline
+    half a second after Lab 04 cleared its fault
+    (found by CI).** The fault was genuinely cleared,
+    but the 1-minute rate window and the firing alert
+    still held the broken period — verify.sh measured
+    a 97% error ratio and a firing alert on a stack
+    that was already fixed. The drill now polls
+    verify.sh until the baseline passes (up to four
+    minutes) before breaking anything, the same way it
+    already polled after fix-it.sh. The capstone README
+    now tells the learner to take a baseline first and
+    to give it a minute if they just came from Lab 04.
+    A repo test pins the poll.
 10. **Lab 05 drill took the first trace in the list
     (found by CI).** Half the traffic is single-span
     reads, so `traces[0]` was a coin flip — it came up
