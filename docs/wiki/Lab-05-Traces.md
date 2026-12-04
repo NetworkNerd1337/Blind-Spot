@@ -28,6 +28,8 @@ service made them slow.
 
 Open a trace, read the waterfall: web, then
 `quote-and-label`, then rates and labels underneath.
+(A trace with a single span was a read — open
+another one; creations have the full waterfall.)
 With the labels fault on, the labels span is two
 seconds long and everything else is milliseconds.
 The span *is* the diagnosis.
