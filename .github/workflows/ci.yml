@@ -217,15 +217,24 @@ jobs:
 
       - name: Lab 05 drill — a trace lands in Tempo
         run: |
+          # Half the traffic is single-span reads, so the
+          # first trace in the list is a coin flip. Look
+          # for a creation trace: three or more spans with
+          # the manual quote-and-label span.
           TRACE_ID=""
           for _ in $(seq 1 60); do
-            TRACE_ID=$(curl -fsS --max-time 10 -G "http://127.0.0.1:3200/api/search" \
+            IDS=$(curl -fsS --max-time 10 -G "http://127.0.0.1:3200/api/search" \
               --data-urlencode 'tags=service.name=parcelpost-web' \
-              --data-urlencode 'limit=5' | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("traces", []); print(t[0]["traceID"] if t else "")')
-            if [ -n "$TRACE_ID" ]; then
-              echo "Found trace $TRACE_ID"
-              break
-            fi
+              --data-urlencode 'limit=20' | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(t["traceID"] for t in d.get("traces", [])))')
+            for id in $IDS; do
+              COUNT=$(curl -fsS --max-time 10 "http://127.0.0.1:3200/api/traces/$id" 2>/dev/null \
+                | python3 -c 'import json,sys; d=json.load(sys.stdin); spans=[s for b in d.get("batches", []) for ss in b.get("scopeSpans", []) for s in ss.get("spans", [])]; names={s.get("name", "") for s in spans}; print(len(spans) if len(spans) >= 3 and any("quote-and-label" in n for n in names) else 0)' 2>/dev/null || echo 0)
+              if [ "$COUNT" != "0" ]; then
+                TRACE_ID="$id"
+                echo "Found creation trace $TRACE_ID with $COUNT spans."
+                break 2
+              fi
+            done
             sleep 2
           done
           test -n "$TRACE_ID"

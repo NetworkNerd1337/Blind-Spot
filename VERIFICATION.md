@@ -182,6 +182,20 @@ claimed that was not actually run.
    against sample JSON before pushing. A repo test now
    fails the build if any `python3 -c` program in
    ci.yml contains a newline.
+10. **Lab 05 drill took the first trace in the list
+    (found by CI).** Half the traffic is single-span
+    reads, so `traces[0]` was a coin flip — it came up
+    a `GET /parcels/<parcel_id>` read with exactly one
+    span, and the "three or more spans" assertion
+    failed. The drill now searches 20 traces and
+    accepts the first one with three or more spans
+    including the manual `quote-and-label` span, which
+    is what a learner does when they open traces until
+    they find a creation. The Lab 05 README had the
+    same latent flaw ("open one") and now tells the
+    learner a single-span trace was a read and to open
+    another. A repo test pins the drill's selection
+    logic.
 
 ## Version pins that changed from the plan
 

@@ -45,6 +45,12 @@ then the `rates` and `labels` spans underneath it.
 Click a span: its attributes, its duration, its
 start time.
 
+If the trace you open has a single span, that was a
+read — `GET /parcels/<parcel_id>` never calls the
+other services, so its trace is one span. Open
+another one. Parcel creations have the full
+waterfall; reads don't.
+
 Now search for a slow one. In the Tempo search tab,
 set the duration filter to anything over 100ms and
 run it. Most traces are fast; the slow ones stand out.

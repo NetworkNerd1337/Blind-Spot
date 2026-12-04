@@ -301,6 +301,21 @@ def test_ci_python_one_liners_have_no_embedded_newlines():
         )
 
 
+def test_lab05_drill_hunts_for_a_creation_trace():
+    # Regression test for the Lab 05 CI failure: the
+    # drill took traces[0] from the Tempo search, and
+    # half the traffic is single-span reads — the first
+    # trace was a read with one span, so the "three or
+    # more spans" assertion failed. The drill must loop
+    # over the returned trace IDs and accept only one
+    # with the manual quote-and-label span.
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    lab05 = text.split("Lab 05 drill")[1].split("Lab 06 drill")[0]
+    assert 't[0]["traceID"]' not in lab05
+    assert "quote-and-label" in lab05
+    assert "limit=20" in lab05
+
+
 def test_lab_docs_reference_only_published_ports():
     # Every 127.0.0.1:PORT in a lab README or wiki page
     # must be a port the compose file actually
