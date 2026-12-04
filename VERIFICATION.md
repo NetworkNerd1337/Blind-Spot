@@ -182,19 +182,6 @@ claimed that was not actually run.
    against sample JSON before pushing. A repo test now
    fails the build if any `python3 -c` program in
    ci.yml contains a newline.
-11. **Capstone drill asserted the healthy baseline
-    half a second after Lab 04 cleared its fault
-    (found by CI).** The fault was genuinely cleared,
-    but the 1-minute rate window and the firing alert
-    still held the broken period — verify.sh measured
-    a 97% error ratio and a firing alert on a stack
-    that was already fixed. The drill now polls
-    verify.sh until the baseline passes (up to four
-    minutes) before breaking anything, the same way it
-    already polled after fix-it.sh. The capstone README
-    now tells the learner to take a baseline first and
-    to give it a minute if they just came from Lab 04.
-    A repo test pins the poll.
 10. **Lab 05 drill took the first trace in the list
     (found by CI).** Half the traffic is single-span
     reads, so `traces[0]` was a coin flip — it came up
@@ -209,6 +196,33 @@ claimed that was not actually run.
     learner a single-span trace was a read and to open
     another. A repo test pins the drill's selection
     logic.
+11. **Capstone drill asserted the healthy baseline
+    half a second after Lab 04 cleared its fault
+    (found by CI).** The fault was genuinely cleared,
+    but the 1-minute rate window and the firing alert
+    still held the broken period — verify.sh measured
+    a 97% error ratio and a firing alert on a stack
+    that was already fixed. The drill now polls
+    verify.sh until the baseline passes (up to four
+    minutes) before breaking anything, the same way it
+    already polled after fix-it.sh. The capstone README
+    now tells the learner to take a baseline first and
+    to give it a minute if they just came from Lab 04.
+    A repo test pins the poll.
+12. **Capstone drill asserted the broken state the
+    instant after break-it.sh (found by CI).** The
+    mirror image of bug 11: the 1-minute windows were
+    still full of clean traffic, so verify.sh passed
+    all four checks on a stack that had just been
+    broken four ways. The drill now polls until
+    verify.sh actually fails before asserting it does.
+    The CI load generator was also extended from 600s
+    to 900s — with the new polls the capstone can run
+    past the old 10-minute window, and verify.sh needs
+    live traffic to measure anything. The capstone
+    README now tells the learner the same thing: if
+    verify.sh passes right after break-it.sh, wait and
+    run it again. A repo test pins the poll.
 
 ## Version pins that changed from the plan
 

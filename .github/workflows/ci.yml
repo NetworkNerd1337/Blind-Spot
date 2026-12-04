@@ -119,7 +119,7 @@ jobs:
 
       - name: Start the load generator
         run: |
-          nohup bash tools/load-gen.sh 600 2 > /tmp/load-gen.log 2>&1 &
+          nohup bash tools/load-gen.sh 900 2 > /tmp/load-gen.log 2>&1 &
           echo "Load generator started in the background."
 
       - name: Lab 01 drill — PromQL returns data
@@ -274,10 +274,19 @@ jobs:
           test "$SETTLED" = "1"
           echo "verify.sh passed on the healthy stack."
           bash labs/capstone/break-it.sh
-          if bash labs/capstone/verify.sh; then
-            echo "verify.sh passed on a broken stack — it should have failed."
-            exit 1
-          fi
+          # The faults take a minute to register in the
+          # 1-minute windows — the stack still reads
+          # healthy until the broken traffic fills them.
+          # Poll until verify.sh actually fails.
+          BROKEN=0
+          for _ in $(seq 1 120); do
+            if ! bash labs/capstone/verify.sh; then
+              BROKEN=1
+              break
+            fi
+            sleep 2
+          done
+          test "$BROKEN" = "1"
           echo "verify.sh correctly failed on the broken stack."
           bash labs/capstone/fix-it.sh
           # The rate windows need two to three minutes to

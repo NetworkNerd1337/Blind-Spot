@@ -332,6 +332,22 @@ def test_capstone_drill_waits_for_the_baseline_to_settle():
     assert 'test "$SETTLED" = "1"' in capstone
 
 
+def test_capstone_drill_waits_for_the_broken_state_too():
+    # Mirror of the baseline bug, found by the next CI
+    # run: the drill ran verify.sh the instant after
+    # break-it.sh, while the 1-minute windows were still
+    # full of clean traffic — so verify passed on a
+    # broken stack. The drill must poll until verify.sh
+    # fails before asserting it does, and the load
+    # generator must still be running that late in the
+    # run (900s, not 600s).
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    capstone = text.split("Capstone drill")[1].split("fix-it.sh")[0]
+    assert "if ! bash labs/capstone/verify.sh; then" in capstone
+    assert 'test "$BROKEN" = "1"' in capstone
+    assert "load-gen.sh 900 2" in text
+
+
 def test_lab_docs_reference_only_published_ports():
     # Every 127.0.0.1:PORT in a lab README or wiki page
     # must be a port the compose file actually

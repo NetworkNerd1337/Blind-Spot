@@ -51,6 +51,11 @@ It should fail, and it should tell you which checks
 failed. That list is your incident: four symptoms to
 explain. Do not fix anything yet — diagnose first.
 
+Give it a minute first: the faults take a moment to
+show up in the 1-minute windows, so verify.sh can
+pass in the first seconds after break-it.sh. If it
+passes, wait and run it again.
+
 ## 3. Diagnose, one pillar at a time
 
 Work the pillars in the order that answers the
