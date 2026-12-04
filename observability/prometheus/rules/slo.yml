@@ -18,10 +18,14 @@ groups:
     rules:
       # SLI 1 — availability of the track endpoint: the
       # share of non-5xx responses over 5 minutes.
+      # The `or vector(0)` is load-bearing: on a healthy
+      # stack there are no 5xx series at all, and without
+      # it the recording rule would produce no samples
+      # instead of 1.0 — the SLI would simply not exist.
       - record: slo:parcelpost_track_availability:ratio_rate5m
         expr: |
           1 - (
-            sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>",status=~"5.."}[5m]))
+            (sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>",status=~"5.."}[5m])) or vector(0))
             /
             sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>"}[5m]))
           )
@@ -30,7 +34,7 @@ groups:
       - record: slo:parcelpost_track_availability:ratio_rate30m
         expr: |
           1 - (
-            sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>",status=~"5.."}[30m]))
+            (sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>",status=~"5.."}[30m])) or vector(0))
             /
             sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>"}[30m]))
           )

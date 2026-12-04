@@ -76,6 +76,27 @@ Error rate as a percentage:
 with 5. Right now this should be 0 or empty — no
 errors yet. Lab 04 changes that.
 
+Empty is worth pausing on: Prometheus has no zero for
+a series that does not exist. If nothing has returned
+a 5xx, the `status=~"5.."` selector matches nothing,
+and the whole expression returns nothing — not 0.
+That is why a dashboard panel or a recording rule
+built on this query shows No data on a healthy stack
+instead of 0. The fix is `or vector(0)`, which says
+"if the left side matches nothing, use a zero":
+
+```promql
+100 * (
+  (sum(rate(http_requests_total{job="parcelpost-web",status=~"5.."}[1m])) or vector(0))
+  /
+  sum(rate(http_requests_total{job="parcelpost-web"}[1m]))
+)
+```
+
+Lab 02's Error rate panel uses this form. Alert rules
+do not need it — an alert whose expression matches
+nothing simply stays quiet, which is what you want.
+
 ## 3. Latency percentiles
 
 Averages lie. Averages hide the slow requests, and

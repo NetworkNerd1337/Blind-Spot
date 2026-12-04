@@ -45,12 +45,17 @@ Unit: requests/sec. *Question: how much traffic is there?*
 **2. Error rate** (Time series)
 ```promql
 100 * (
-  sum(rate(http_requests_total{job="$job",status=~"5.."}[1m]))
+  (sum(rate(http_requests_total{job="$job",status=~"5.."}[1m])) or vector(0))
   /
   sum(rate(http_requests_total{job="$job"}[1m]))
 )
 ```
 Unit: percent. *Question: how much of it is failing?*
+
+The `or vector(0)` is load-bearing: on a healthy stack
+there are no 5xx series at all, and a missing series is
+not zero — without it the panel shows No data instead
+of 0. Lab 01 explains why.
 
 **3. Latency p50 / p95 / p99** (Time series, three queries)
 ```promql

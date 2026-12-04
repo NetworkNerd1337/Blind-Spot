@@ -238,6 +238,39 @@ def test_dashboard_json_is_valid_and_uses_real_metrics():
             )
 
 
+def test_error_rate_queries_default_to_zero_on_a_healthy_stack():
+    # Regression test for the first CI failure (Lab 02
+    # drill): on a healthy stack there are no 5xx series
+    # at all, and a missing series is not zero — the
+    # Error rate panel showed No data instead of 0, and
+    # the availability recording rules produced no
+    # samples at all. Any query that divides a 5xx rate
+    # by a total must default the numerator with
+    # `or vector(0)` — except alert rules, where an
+    # empty expression correctly means "stay quiet".
+    dashboard = json.loads(
+        (ROOT / "labs" / "02-dashboards" / "parcelpost-golden-signals.json").read_text()
+    )
+    error_panel = next(
+        p for p in dashboard["panels"] if p["title"] == "Error rate"
+    )
+    assert "or vector(0)" in error_panel["targets"][0]["expr"], (
+        "Error rate panel has no or vector(0) default"
+    )
+    slo = yaml.safe_load(
+        (ROOT / "observability" / "prometheus" / "rules" / "slo.yml").read_text()
+    )
+    records = [r for g in slo["groups"] for r in g["rules"] if "record" in r]
+    availability = [
+        r for r in records if "availability" in r["record"]
+    ]
+    assert len(availability) == 2
+    for rule in availability:
+        assert "or vector(0)" in rule["expr"], (
+            f"recording rule {rule['record']} has no or vector(0) default"
+        )
+
+
 def test_tempo_config_has_no_removed_blocks():
     # Tempo 3.x removed the ingester and compactor
     # blocks. A 2.x config copied onto the 3.1 image

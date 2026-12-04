@@ -149,6 +149,22 @@ claimed that was not actually run.
    `bash -c` invoking the `below` function, which is
    invisible to a child shell. Fixed with a proper
    `check_alert_consistent` function in the same shell.
+8. **Error-rate queries returned no data on a healthy
+   stack (found by CI, Lab 02 drill).** Prometheus has
+   no zero for a series that does not exist: with zero
+   5xx responses, the `status=~"5.."` selector matches
+   nothing, so the Error rate panel showed No data
+   instead of 0 and the drill's assertion failed. Fixed
+   with `or vector(0)` on the numerator, in the
+   dashboard JSON and in both availability recording
+   rules in `slo.yml` — those had the same latent bug
+   and would have failed the Lab 06 drill (an SLI that
+   produces no samples on a healthy stack). The alert
+   rule in `alerts.yml` is intentionally unchanged: an
+   alert whose expression matches nothing stays quiet,
+   which is what you want. Lab 01 now teaches the
+   mechanism and Lab 02 names the fix; a repo test pins
+   it in both places.
 
 ## Version pins that changed from the plan
 

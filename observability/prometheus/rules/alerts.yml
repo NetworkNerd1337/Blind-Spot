@@ -13,6 +13,13 @@
 groups:
   - name: parcelpost
     rules:
+      # Note: the error-rate expression below has no
+      # `or vector(0)`, and that is deliberate. An alert
+      # whose expression matches nothing simply stays
+      # quiet — which is what you want when there are no
+      # errors. Dashboards and recording rules need the
+      # default (a panel must show 0, an SLI must read
+      # 1.0); an alert just needs to not fire.
       - alert: ParcelPostHighErrorRate
         expr: |
           (
