@@ -1,0 +1,309 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python3 -m pip install -r requirements.txt
+          # The app's own requirements too — the repo tests
+          # import the telemetry module, so its OpenTelemetry
+          # and Flask dependencies must be installed here,
+          # not just in the Docker build.
+          python3 -m pip install -r services/requirements.txt
+
+      - name: Compile every Python file
+        run: |
+          find . -name '*.py' -not -path './.git/*' -not -path './.venv/*' -print0 \
+            | xargs -0 python3 -m py_compile
+
+      - name: Validate every YAML file
+        run: |
+          python3 -m pip install pyyaml
+          python3 -c "
+          import glob, sys, yaml
+          bad = []
+          # The ** glob skips hidden directories, so .github needs its
+          # own pattern — otherwise the workflow files themselves are
+          # never validated.
+          patterns = ['**/*.yml', '**/*.yaml',
+                      '.github/**/*.yml', '.github/**/*.yaml']
+          paths = sorted({p for pat in patterns
+                          for p in glob.glob(pat, recursive=True)})
+          for path in paths:
+              if '.git/' in path or '.venv/' in path:
+                  continue
+              try:
+                  with open(path) as f:
+                      yaml.safe_load(f)
+              except yaml.YAMLError as exc:
+                  bad.append((path, exc))
+          if bad:
+              for path, exc in bad:
+                  print(f'{path}: {exc}')
+              sys.exit(1)
+          print(f'All {len(paths)} YAML files are valid.')
+          "
+
+      - name: Syntax-check every shell script
+        run: |
+          find . -name '*.sh' -not -path './.git/*' -print0 \
+            | xargs -0 -n1 bash -n
+
+      - name: ShellCheck every shell script
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          fi
+          find . -name '*.sh' -not -path './.git/*' -print0 \
+            | xargs -0 shellcheck --severity=warning
+
+      - name: Run the repo tests (wiki links, lab structure, configs)
+        run: |
+          python3 -m pytest tests/ -v
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq jq
+
+      - name: Bring up the lab stack
+        run: |
+          docker compose up -d --build
+          # Every service has a readiness endpoint. Poll
+          # them all — a fixed sleep is how a previous
+          # series' CI failed on a slow runner.
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 3 http://127.0.0.1:3000/api/health >/dev/null \
+              && curl -fsS --max-time 3 http://127.0.0.1:9090/-/ready >/dev/null \
+              && curl -fsS --max-time 3 http://127.0.0.1:3100/ready >/dev/null \
+              && curl -fsS --max-time 3 http://127.0.0.1:3200/ready >/dev/null \
+              && curl -fsS --max-time 3 http://127.0.0.1:9093/-/ready >/dev/null; then
+              echo "Stack is ready."
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS --max-time 3 http://127.0.0.1:3000/api/health >/dev/null || {
+            echo "Stack never became ready. Container state:"
+            docker compose ps
+            for svc in grafana prometheus loki tempo otel-collector web; do
+              echo "--- $svc log ---"
+              docker compose logs "$svc" --tail 40
+            done
+            exit 1
+          }
+          curl -fsS --max-time 3 http://127.0.0.1:9090/-/ready >/dev/null
+          curl -fsS --max-time 3 http://127.0.0.1:3100/ready >/dev/null
+          curl -fsS --max-time 3 http://127.0.0.1:3200/ready >/dev/null
+          curl -fsS --max-time 3 http://127.0.0.1:9093/-/ready >/dev/null
+
+      - name: Validate configs with promtool
+        run: |
+          docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+          docker compose exec -T prometheus promtool check rules /etc/prometheus/rules/alerts.yml /etc/prometheus/rules/slo.yml
+
+      - name: Start the load generator
+        run: |
+          nohup bash tools/load-gen.sh 600 2 > /tmp/load-gen.log 2>&1 &
+          echo "Load generator started in the background."
+
+      - name: Lab 01 drill — PromQL returns data
+        run: |
+          for _ in $(seq 1 60); do
+            VALUE=$(curl -fsS -G --max-time 5 http://127.0.0.1:9090/api/v1/query \
+              --data-urlencode 'query=sum(rate(http_requests_total{job="parcelpost-web"}[1m]))' \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d["data"]["result"]; print(r[0]["value"][1] if r else "")')
+            if [ -n "$VALUE" ] && python3 -c "exit(0 if float('$VALUE') > 0 else 1)"; then
+              echo "Request rate: $VALUE/sec"
+              break
+            fi
+            sleep 2
+          done
+          test -n "$VALUE"
+          # Percentiles work too: p95 is a number, not an error.
+          curl -fsS -G --max-time 5 http://127.0.0.1:9090/api/v1/query \
+            --data-urlencode 'query=histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="parcelpost-web"}[1m])))' \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["data"]["result"], "p95 returned no data"'
+
+      - name: Lab 02 drill — dashboard imports and its queries return data
+        run: |
+          python3 - <<'EOF'
+          import json, subprocess, urllib.request
+
+          with open("labs/02-dashboards/parcelpost-golden-signals.json") as f:
+              dashboard = json.load(f)
+
+          req = urllib.request.Request(
+              "http://127.0.0.1:3000/api/dashboards/db",
+              data=json.dumps({"dashboard": dashboard, "overwrite": True}).encode(),
+              headers={"Content-Type": "application/json"},
+          )
+          # Grafana's default lab login is admin/admin.
+          import base64
+          req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:admin").decode())
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              print("import:", resp.status, resp.read().decode()[:200])
+
+          import urllib.parse
+          for panel in dashboard["panels"]:
+              for target in panel["targets"]:
+                  expr = target["expr"].replace("$job", "parcelpost-web")
+                  url = "http://127.0.0.1:9090/api/v1/query?" + urllib.parse.urlencode({"query": expr})
+                  with urllib.request.urlopen(url, timeout=10) as resp:
+                      data = json.load(resp)
+                  assert data["data"]["result"], f"no data for panel {panel['title']}: {expr}"
+                  print(f"panel {panel['title']}: data OK")
+          EOF
+
+      - name: Lab 03 drill — LogQL returns rows
+        run: |
+          for _ in $(seq 1 60); do
+            END=$(date +%s)000000000
+            START=$(( $(date +%s) - 300 ))000000000
+            ROWS=$(curl -fsS --max-time 10 -G "http://127.0.0.1:3100/loki/api/v1/query_range" \
+              --data-urlencode 'query={service_name="parcelpost-web"}' \
+              --data-urlencode "start=$START" --data-urlencode "end=$END" \
+              --data-urlencode "limit=10" | python3 -c '
+              import json, sys
+              d = json.load(sys.stdin)
+              print(sum(len(r.get("values", [])) for r in d.get("data", {}).get("result", [])))
+              ')
+            if [ "$ROWS" -gt 0 ]; then
+              echo "LogQL returned $ROWS rows."
+              break
+            fi
+            sleep 2
+          done
+          test "$ROWS" -gt 0
+
+      - name: Lab 04 drill — an alert fires and the pager receives it
+        run: |
+          curl -fsS -X POST http://127.0.0.1:8000/faults \
+            -H 'Content-Type: application/json' -d '{"error_rate": 1.0}' >/dev/null
+          # The rule needs a 2-minute rate window plus a
+          # 30-second `for:` — poll, do not sleep blindly.
+          for _ in $(seq 1 120); do
+            STATE=$(curl -fsS --max-time 5 http://127.0.0.1:9090/api/v1/rules \
+              | python3 -c '
+              import json, sys
+              d = json.load(sys.stdin)
+              for g in d["data"]["groups"]:
+                  for r in g["rules"]:
+                      if r.get("name") == "ParcelPostHighErrorRate":
+                          print(r.get("state", ""))
+              ')
+            if [ "$STATE" = "firing" ]; then
+              echo "ParcelPostHighErrorRate is firing."
+              break
+            fi
+            sleep 2
+          done
+          test "$STATE" = "firing"
+          for _ in $(seq 1 45); do
+            if curl -fsS --max-time 5 http://127.0.0.1:8081/alerts | grep -q ParcelPostHighErrorRate; then
+              echo "Pager received the alert."
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS --max-time 5 http://127.0.0.1:8081/alerts | grep -q ParcelPostHighErrorRate
+          curl -fsS -X POST http://127.0.0.1:8000/faults \
+            -H 'Content-Type: application/json' -d '{"error_rate": 0}' >/dev/null
+          echo "Fault cleared."
+
+      - name: Lab 05 drill — a trace lands in Tempo
+        run: |
+          TRACE_ID=""
+          for _ in $(seq 1 60); do
+            TRACE_ID=$(curl -fsS --max-time 10 -G "http://127.0.0.1:3200/api/search" \
+              --data-urlencode 'tags=service.name=parcelpost-web' \
+              --data-urlencode 'limit=5' | python3 -c '
+              import json, sys
+              d = json.load(sys.stdin)
+              t = d.get("traces", [])
+              print(t[0]["traceID"] if t else "")
+              ')
+            if [ -n "$TRACE_ID" ]; then
+              echo "Found trace $TRACE_ID"
+              break
+            fi
+            sleep 2
+          done
+          test -n "$TRACE_ID"
+          curl -fsS --max-time 10 "http://127.0.0.1:3200/api/traces/$TRACE_ID" \
+            | python3 -c '
+            import json, sys
+            d = json.load(sys.stdin)
+            spans = [s for b in d.get("batches", []) for ss in b.get("scopeSpans", []) for s in ss.get("spans", [])]
+            names = sorted({s.get("name", "") for s in spans})
+            print(f"{len(spans)} spans: {names}")
+            assert len(spans) >= 3, "trace has fewer than 3 spans"
+            assert any("quote-and-label" in n for n in names), "manual span quote-and-label is missing"
+            '
+
+      - name: Lab 06 drill — the burn-rate rule evaluates
+        run: |
+          for _ in $(seq 1 60); do
+            VALUE=$(curl -fsS -G --max-time 5 http://127.0.0.1:9090/api/v1/query \
+              --data-urlencode 'query=slo:parcelpost_track_availability:ratio_rate5m' \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d["data"]["result"]; print(r[0]["value"][1] if r else "")')
+            if [ -n "$VALUE" ]; then
+              echo "Availability SLI: $VALUE"
+              break
+            fi
+            sleep 2
+          done
+          test -n "$VALUE"
+          curl -fsS --max-time 5 http://127.0.0.1:9090/api/v1/rules \
+            | python3 -c '
+            import json, sys
+            d = json.load(sys.stdin)
+            found = {r.get("name"): r.get("health") for g in d["data"]["groups"] for r in g["rules"]}
+            assert found.get("ParcelPostErrorBudgetFastBurn") == "ok", f"fast-burn rule unhealthy: {found}"
+            assert found.get("ParcelPostErrorBudgetSlowBurn") == "ok", f"slow-burn rule unhealthy: {found}"
+            print("Burn-rate rules are healthy.")
+            '
+
+      - name: Capstone drill — verify fails on broken, passes on fixed
+        run: |
+          bash labs/capstone/verify.sh
+          echo "verify.sh passed on the healthy stack."
+          bash labs/capstone/break-it.sh
+          if bash labs/capstone/verify.sh; then
+            echo "verify.sh passed on a broken stack — it should have failed."
+            exit 1
+          fi
+          echo "verify.sh correctly failed on the broken stack."
+          bash labs/capstone/fix-it.sh
+          # The rate windows need two to three minutes to
+          # slide past the broken period. Poll verify.sh
+          # instead of sleeping blindly.
+          for _ in $(seq 1 120); do
+            if bash labs/capstone/verify.sh; then
+              echo "verify.sh passed on the fixed stack."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "verify.sh never passed after fix-it.sh."
+          exit 1
+
+      - name: Tear down the lab stack
+        if: always()
+        run: |
+          docker compose down -v

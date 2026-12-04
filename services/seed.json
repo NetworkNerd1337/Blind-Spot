@@ -1,0 +1,1 @@
+{"parcels":[{"destination":"Austin","label_id":"LBL-5001","parcel_id":"PP-1001","status":"in_transit","weight_kg":2},{"destination":"Chicago","label_id":"LBL-5002","parcel_id":"PP-1002","status":"in_transit","weight_kg":5},{"destination":"Seattle","label_id":"LBL-5003","parcel_id":"PP-1003","status":"delivered","weight_kg":1}]}

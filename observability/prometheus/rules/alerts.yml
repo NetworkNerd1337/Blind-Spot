@@ -1,0 +1,51 @@
+# Alert rules for ParcelPost (Lab 04).
+#
+# A good alert names a symptom a human can act on, says
+# how bad it is, and stays quiet the rest of the time.
+# Each rule below is a symptom: users seeing errors,
+# users waiting too long, or an instance that stopped
+# answering scrapes at all.
+#
+# After editing this file, reload Prometheus without
+# restarting the container:
+#   curl -X POST http://127.0.0.1:9090/-/reload
+
+groups:
+  - name: parcelpost
+    rules:
+      - alert: ParcelPostHighErrorRate
+        expr: |
+          (
+            sum(rate(http_requests_total{job="parcelpost-web",status=~"5.."}[2m]))
+            /
+            sum(rate(http_requests_total{job="parcelpost-web"}[2m]))
+          ) > 0.1
+        for: 30s
+        labels:
+          severity: page
+          service: parcelpost-web
+        annotations:
+          summary: "ParcelPost web error rate above 10% ({{ $value | humanizePercentage }})"
+          description: "More than 10% of requests to parcelpost-web are failing with 5xx over the last 2 minutes. Check the web logs and the rates/labels services."
+
+      - alert: ParcelPostHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="parcelpost-web"}[2m]))
+          ) > 0.5
+        for: 1m
+        labels:
+          severity: warning
+          service: parcelpost-web
+        annotations:
+          summary: "ParcelPost web p95 latency above 500ms"
+          description: "The slowest 5% of web requests are taking over half a second. Look at the traces — the slow span names the service."
+
+      - alert: ParcelPostInstanceDown
+        expr: up{job=~"parcelpost-.*"} == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "ParcelPost instance {{ $labels.job }} is down"
+          description: "Prometheus has not been able to scrape {{ $labels.job }} for a minute. The service may have crashed, or its /metrics endpoint may be broken."

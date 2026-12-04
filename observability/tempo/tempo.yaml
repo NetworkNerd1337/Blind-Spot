@@ -1,0 +1,46 @@
+# Tempo 3.1 — monolithic, local filesystem storage.
+#
+# Tempo 3.x rewrote the write path: the `ingester` and
+# `compactor` blocks from 2.x tutorials are gone. The
+# live-store holds recent traces, and the backend
+# scheduler/worker jobs handle compaction and retention.
+# Do not copy a 2.x config onto this image — it will
+# refuse to start.
+#
+# Retention is 72 hours, not the 336-hour default: a
+# laptop lab does not need two weeks of traces, and the
+# disk will thank you.
+
+stream_over_http_enabled: true
+
+server:
+  http_listen_port: 3200
+  grpc_listen_port: 9095
+  log_level: info
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "0.0.0.0:4317"
+        http:
+          endpoint: "0.0.0.0:4318"
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/traces
+    wal:
+      path: /var/tempo/wal
+
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 72h
+
+backend_worker:
+  compaction:
+    block_retention: 72h

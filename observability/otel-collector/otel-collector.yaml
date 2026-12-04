@@ -1,0 +1,45 @@
+# OpenTelemetry Collector — the intake for traces and logs.
+#
+# The apps send all three signals, but they do not all
+# take this path. Metrics are scraped by Prometheus
+# directly from each service's /metrics endpoint; only
+# traces and logs come through the collector. The split
+# is deliberate: Prometheus scraping is the native way to
+# get metrics, and the collector is the native way to
+# receive OTLP.
+#
+# Traces go to Tempo over OTLP/gRPC. Logs go to Loki
+# over OTLP/HTTP — Loki accepts OTLP logs natively, no
+# Promtail in between.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+    tls:
+      insecure: true
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlp/tempo]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [otlphttp/loki]

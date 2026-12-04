@@ -1,0 +1,52 @@
+# Grafana datasources, provisioned at startup.
+#
+# Every lab starts from these three working. If a lab
+# tells you to add a datasource by hand, it is because
+# the lesson is the adding — not because the stack
+# forgot one.
+#
+# The two links that make the pillars join up:
+# - Tempo -> Loki (tracesToLogsV2): from a span, jump to
+#   the logs for that trace.
+# - Loki -> Tempo (derivedFields): a trace_id in a log
+#   line is a clickable link to the trace. The log lines
+#   are compact JSON, so the trace_id always sits in a
+#   field the regex can find.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+
+  - name: Loki
+    type: loki
+    uid: loki
+    access: proxy
+    url: http://loki:3100
+    editable: true
+    jsonData:
+      derivedFields:
+        - name: traceID
+          matcherRegex: '"trace_id":"(\w+)"'
+          url: "$__value.raw"
+          datasourceUid: tempo
+
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: true
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-1m"
+        spanEndTimeShift: "1m"
+        filterByTraceID: true
+        filterBySpanID: true

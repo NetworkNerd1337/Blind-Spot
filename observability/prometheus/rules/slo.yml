@@ -1,0 +1,71 @@
+# SLO rules for ParcelPost (Lab 06).
+#
+# The service-level objective: 99.5% of track requests
+# succeed, measured over a rolling 30 days. That leaves
+# an error budget of 0.5% — about 3 hours 36 minutes of
+# badness per month.
+#
+# The windows here are compressed for the lab: 5 minutes
+# and 30 minutes instead of the 1 hour and 6 hours you
+# would use in production. A 1-hour window cannot burn
+# inside a lab session, so the lab would have nothing to
+# watch. The math is the same; only the clock is faster.
+# See Lab 06 for the full reasoning.
+
+groups:
+  - name: parcelpost-slo
+    interval: 30s
+    rules:
+      # SLI 1 — availability of the track endpoint: the
+      # share of non-5xx responses over 5 minutes.
+      - record: slo:parcelpost_track_availability:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>",status=~"5.."}[5m]))
+            /
+            sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>"}[5m]))
+          )
+
+      # SLI 1, longer window, for the slow-burn alert.
+      - record: slo:parcelpost_track_availability:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>",status=~"5.."}[30m]))
+            /
+            sum(rate(http_requests_total{job="parcelpost-web",handler="/parcels/<parcel_id>"}[30m]))
+          )
+
+      # SLI 2 — latency of the track endpoint: p95 over
+      # 5 minutes. The objective is 300ms.
+      - record: slo:parcelpost_track_latency_p95:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="parcelpost-web",handler="/parcels/<parcel_id>"}[5m]))
+          )
+
+      # Fast burn: the budget is burning 14.4x faster
+      # than allowed (error ratio above 7.2% against a
+      # 0.5% budget). At that rate the month's budget is
+      # gone in about two days. Page somebody.
+      - alert: ParcelPostErrorBudgetFastBurn
+        expr: slo:parcelpost_track_availability:ratio_rate5m < 0.928
+        for: 1m
+        labels:
+          severity: page
+          service: parcelpost-web
+        annotations:
+          summary: "ParcelPost error budget burning fast (availability {{ $value | humanizePercentage }})"
+          description: "Track availability over 5 minutes is below 92.8% — the error budget is burning 14.4x faster than allowed."
+
+      # Slow burn: the budget is burning 2x faster than
+      # allowed over 30 minutes. Not a page — a ticket,
+      # and a conversation about what changed.
+      - alert: ParcelPostErrorBudgetSlowBurn
+        expr: slo:parcelpost_track_availability:ratio_rate30m < 0.99
+        for: 5m
+        labels:
+          severity: ticket
+          service: parcelpost-web
+        annotations:
+          summary: "ParcelPost error budget burning slowly (availability {{ $value | humanizePercentage }})"
+          description: "Track availability over 30 minutes is below 99% — the error budget is burning 2x faster than allowed."

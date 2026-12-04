@@ -1,0 +1,194 @@
+# Blind Spot — one Docker Compose stack for the whole series.
+#
+# The Grafana LGTM stack (Loki, Grafana, Tempo, Mimir — minus
+# Mimir; single-node Prometheus is the right scale for a
+# laptop lab) plus ParcelPost, the three-service demo app
+# the labs observe, break, and fix.
+#
+# Every port is published on 127.0.0.1 only. Nothing in
+# this stack is reachable from the rest of the network.
+# The collector's OTLP ports (4317/4318) are NOT published:
+# only the app services talk to the collector, inside the
+# compose network.
+
+services:
+  grafana:
+    image: grafana/grafana:13.3.2
+    container_name: observability-grafana
+    hostname: grafana
+    environment:
+      # Lab default login. Change it if you expose this
+      # stack beyond your laptop — which you should not.
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    networks:
+      - observability
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    container_name: observability-prometheus
+    hostname: prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      # Lets the labs reload rules without restarting the
+      # container: POST /-/reload.
+      - "--web.enable-lifecycle"
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks:
+      - observability
+
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: observability-loki
+    hostname: loki
+    command:
+      - "-config.file=/etc/loki/loki.yaml"
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./observability/loki:/etc/loki:ro
+      - loki-data:/loki
+    networks:
+      - observability
+
+  tempo:
+    image: grafana/tempo:3.1.1
+    container_name: observability-tempo
+    hostname: tempo
+    command:
+      - "-config.file=/etc/tempo/tempo.yaml"
+    ports:
+      - "127.0.0.1:3200:3200"
+    volumes:
+      - ./observability/tempo:/etc/tempo:ro
+      - tempo-data:/var/tempo
+    networks:
+      - observability
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    container_name: observability-otel-collector
+    hostname: otel-collector
+    command:
+      - "--config=/etc/otelcol/otel-collector.yaml"
+    volumes:
+      - ./observability/otel-collector:/etc/otelcol:ro
+    networks:
+      - observability
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    container_name: observability-alertmanager
+    hostname: alertmanager
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./observability/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    networks:
+      - observability
+
+  pager:
+    build:
+      context: ./services
+      dockerfile: Dockerfile
+    container_name: observability-pager
+    hostname: pager
+    command: ["python", "-m", "pager.app"]
+    environment:
+      SERVICE_NAME: parcelpost-pager
+      PORT: "8081"
+    ports:
+      - "127.0.0.1:8081:8081"
+    networks:
+      - observability
+
+  web:
+    build:
+      context: ./services
+      dockerfile: Dockerfile
+    container_name: observability-web
+    hostname: web
+    command: ["python", "-m", "web.app"]
+    environment:
+      SERVICE_NAME: parcelpost-web
+      PORT: "8000"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks:
+      - observability
+
+  rates:
+    build:
+      context: ./services
+      dockerfile: Dockerfile
+    container_name: observability-rates
+    hostname: rates
+    command: ["python", "-m", "rates.app"]
+    environment:
+      SERVICE_NAME: parcelpost-rates
+      PORT: "8001"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+    ports:
+      - "127.0.0.1:8001:8001"
+    networks:
+      - observability
+
+  labels:
+    build:
+      context: ./services
+      dockerfile: Dockerfile
+    container_name: observability-labels
+    hostname: labels
+    command: ["python", "-m", "labels.app"]
+    environment:
+      SERVICE_NAME: parcelpost-labels
+      PORT: "8002"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
+    ports:
+      - "127.0.0.1:8002:8002"
+    networks:
+      - observability
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    container_name: observability-node-exporter
+    hostname: node-exporter
+    command:
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--path.rootfs=/rootfs"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($|/)"
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    networks:
+      - observability
+
+networks:
+  observability:
+    name: observability
+
+volumes:
+  grafana-data:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  alertmanager-data:

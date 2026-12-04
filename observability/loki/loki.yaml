@@ -1,0 +1,64 @@
+# Loki 3.7 — single binary, local filesystem storage.
+#
+# Adapted from the loki-local-config.yaml shipped with
+# Loki 3.7.11: auth off, TSDB index, filesystem object
+# store, in-memory ring. Nothing here is tuned for
+# scale — it is tuned for a laptop.
+#
+# One thing to know before Lab 03: Loki indexes LABELS,
+# not log text. A query starts by picking label values
+# ({service_name="parcelpost-web"}) and only then
+# searches the text. Labels are cheap when they are few
+# and low-cardinality, and expensive when they are not.
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: info
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 100
+
+limits_config:
+  metric_aggregation_enabled: true
+  enable_multi_variant_queries: true
+
+schema_config:
+  configs:
+    - from: 2020-10-24
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+pattern_ingester:
+  enabled: true
+  metric_aggregation:
+    loki_address: localhost:3100
+
+frontend:
+  encoding: protobuf
+
+# No usage statistics leave this laptop.
+analytics:
+  reporting_enabled: false
