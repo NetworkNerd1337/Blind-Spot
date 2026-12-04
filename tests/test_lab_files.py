@@ -283,6 +283,24 @@ def test_tempo_config_has_no_removed_blocks():
     assert "4317" in text
 
 
+def test_ci_python_one_liners_have_no_embedded_newlines():
+    # Regression test for the Lab 03 CI failure: a
+    # multi-line `python3 -c '...'` inside a YAML block
+    # scalar keeps the continuation lines' indentation,
+    # and Python -c chokes on the leading whitespace
+    # (IndentationError: unexpected indent). Every -c
+    # program in ci.yml must be a single line, like the
+    # Lab 01 drill's. The Lab 02 drill's heredoc is the
+    # only exception — it is a `python3 -` stdin
+    # program, not -c, so it is not matched here.
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    for match in re.finditer(r"python3 -c '([^']*)'", text):
+        program = match.group(1)
+        assert "\n" not in program, (
+            f"multi-line python3 -c program in ci.yml: {program[:80]!r}"
+        )
+
+
 def test_lab_docs_reference_only_published_ports():
     # Every 127.0.0.1:PORT in a lab README or wiki page
     # must be a port the compose file actually

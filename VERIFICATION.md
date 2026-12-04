@@ -128,9 +128,12 @@ claimed that was not actually run.
    0, which terminates the `run: |` block scalar and
    makes YAML fail with "could not find expected ':'".
    Fixed by indenting the continuation lines into the
-   block. (The `python3 - <<'EOF'` heredoc in the Lab
-   02 drill is fine — YAML dedents the block, so `EOF`
-   reaches bash at column 0.)
+   block — but that fix itself broke the drills a
+   second way (see 9): the indented lines reached
+   Python with leading whitespace. (The `python3 -
+   <<'EOF'` heredoc in the Lab 02 drill is fine —
+   YAML dedents the block, so `EOF` reaches bash at
+   column 0.)
 4. **Test asserted too narrow a metric name.** The
    alert-rules test only accepted `http_requests_total`
    or `up{`, but the latency rule uses
@@ -165,6 +168,20 @@ claimed that was not actually run.
    which is what you want. Lab 01 now teaches the
    mechanism and Lab 02 names the fix; a repo test pins
    it in both places.
+9. **Multi-line `python3 -c` snippets failed with
+   IndentationError (found by CI, Lab 03 drill).** The
+   fix for bug 3 indented the continuation lines of
+   five `-c` programs, and YAML passed them through
+   with their leading whitespace intact — so Python
+   saw `    import json, sys` as the first line and
+   died immediately. The drill never even reached
+   Loki. Fixed by rewriting all five programs as
+   single-line `-c` strings (semicolons and
+   comprehensions instead of loops), matching the Lab
+   01 drill's form, and verifying each one locally
+   against sample JSON before pushing. A repo test now
+   fails the build if any `python3 -c` program in
+   ci.yml contains a newline.
 
 ## Version pins that changed from the plan
 

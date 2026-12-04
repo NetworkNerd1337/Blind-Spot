@@ -178,11 +178,7 @@ jobs:
             ROWS=$(curl -fsS --max-time 10 -G "http://127.0.0.1:3100/loki/api/v1/query_range" \
               --data-urlencode 'query={service_name="parcelpost-web"}' \
               --data-urlencode "start=$START" --data-urlencode "end=$END" \
-              --data-urlencode "limit=10" | python3 -c '
-              import json, sys
-              d = json.load(sys.stdin)
-              print(sum(len(r.get("values", [])) for r in d.get("data", {}).get("result", [])))
-              ')
+              --data-urlencode "limit=10" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(sum(len(r.get("values", [])) for r in d.get("data", {}).get("result", [])))')
             if [ "$ROWS" -gt 0 ]; then
               echo "LogQL returned $ROWS rows."
               break
@@ -199,14 +195,7 @@ jobs:
           # 30-second `for:` — poll, do not sleep blindly.
           for _ in $(seq 1 120); do
             STATE=$(curl -fsS --max-time 5 http://127.0.0.1:9090/api/v1/rules \
-              | python3 -c '
-              import json, sys
-              d = json.load(sys.stdin)
-              for g in d["data"]["groups"]:
-                  for r in g["rules"]:
-                      if r.get("name") == "ParcelPostHighErrorRate":
-                          print(r.get("state", ""))
-              ')
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((r.get("state", "") for g in d["data"]["groups"] for r in g["rules"] if r.get("name") == "ParcelPostHighErrorRate"), ""))')
             if [ "$STATE" = "firing" ]; then
               echo "ParcelPostHighErrorRate is firing."
               break
@@ -232,12 +221,7 @@ jobs:
           for _ in $(seq 1 60); do
             TRACE_ID=$(curl -fsS --max-time 10 -G "http://127.0.0.1:3200/api/search" \
               --data-urlencode 'tags=service.name=parcelpost-web' \
-              --data-urlencode 'limit=5' | python3 -c '
-              import json, sys
-              d = json.load(sys.stdin)
-              t = d.get("traces", [])
-              print(t[0]["traceID"] if t else "")
-              ')
+              --data-urlencode 'limit=5' | python3 -c 'import json,sys; d=json.load(sys.stdin); t=d.get("traces", []); print(t[0]["traceID"] if t else "")')
             if [ -n "$TRACE_ID" ]; then
               echo "Found trace $TRACE_ID"
               break
@@ -246,15 +230,7 @@ jobs:
           done
           test -n "$TRACE_ID"
           curl -fsS --max-time 10 "http://127.0.0.1:3200/api/traces/$TRACE_ID" \
-            | python3 -c '
-            import json, sys
-            d = json.load(sys.stdin)
-            spans = [s for b in d.get("batches", []) for ss in b.get("scopeSpans", []) for s in ss.get("spans", [])]
-            names = sorted({s.get("name", "") for s in spans})
-            print(f"{len(spans)} spans: {names}")
-            assert len(spans) >= 3, "trace has fewer than 3 spans"
-            assert any("quote-and-label" in n for n in names), "manual span quote-and-label is missing"
-            '
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); spans=[s for b in d.get("batches", []) for ss in b.get("scopeSpans", []) for s in ss.get("spans", [])]; names=sorted({s.get("name", "") for s in spans}); print(f"{len(spans)} spans: {names}"); assert len(spans) >= 3, "trace has fewer than 3 spans"; assert any("quote-and-label" in n for n in names), "manual span quote-and-label is missing"'
 
       - name: Lab 06 drill — the burn-rate rule evaluates
         run: |
@@ -270,14 +246,7 @@ jobs:
           done
           test -n "$VALUE"
           curl -fsS --max-time 5 http://127.0.0.1:9090/api/v1/rules \
-            | python3 -c '
-            import json, sys
-            d = json.load(sys.stdin)
-            found = {r.get("name"): r.get("health") for g in d["data"]["groups"] for r in g["rules"]}
-            assert found.get("ParcelPostErrorBudgetFastBurn") == "ok", f"fast-burn rule unhealthy: {found}"
-            assert found.get("ParcelPostErrorBudgetSlowBurn") == "ok", f"slow-burn rule unhealthy: {found}"
-            print("Burn-rate rules are healthy.")
-            '
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); found={r.get("name"): r.get("health") for g in d["data"]["groups"] for r in g["rules"]}; assert found.get("ParcelPostErrorBudgetFastBurn") == "ok", f"fast-burn rule unhealthy: {found}"; assert found.get("ParcelPostErrorBudgetSlowBurn") == "ok", f"slow-burn rule unhealthy: {found}"; print("Burn-rate rules are healthy.")'
 
       - name: Capstone drill — verify fails on broken, passes on fixed
         run: |
